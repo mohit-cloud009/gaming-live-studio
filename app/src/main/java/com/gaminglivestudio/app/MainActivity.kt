@@ -36,30 +36,37 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.gaminglivestudio.app.domain.model.LiveMode
+import com.gaminglivestudio.app.domain.model.StreamOrientation
 import com.gaminglivestudio.app.ui.StudioViewModel
+import com.gaminglivestudio.app.ui.screens.CameraLiveScreen
 import com.gaminglivestudio.app.ui.screens.HomeScreen
+import com.gaminglivestudio.app.ui.screens.MyStudioScreen
 import com.gaminglivestudio.app.ui.screens.OverlaysScreen
 import com.gaminglivestudio.app.ui.screens.SettingsScreen
 import com.gaminglivestudio.app.ui.screens.StudioScreen
+import com.gaminglivestudio.app.ui.screens.VTuberScreen
 import com.gaminglivestudio.app.ui.theme.GamingLiveStudioTheme
 import com.gaminglivestudio.app.ui.theme.StudioAccent
 import com.gaminglivestudio.app.ui.theme.StudioBackground
 import com.gaminglivestudio.app.ui.theme.StudioSurface
-import com.gaminglivestudio.app.ui.theme.StudioTextPrimary
 import com.gaminglivestudio.app.ui.theme.StudioTextSecondary
 
-private enum class NavTab(val label: String, val icon: ImageVector) {
+private enum class AppRoute(val label: String, val icon: ImageVector?) {
     HOME("Home", Icons.Default.Home),
     STUDIO("Studio", Icons.Default.Videocam),
     OVERLAYS("Overlays", Icons.Default.Layers),
-    SETTINGS("Settings", Icons.Default.Settings)
+    SETTINGS("Settings", Icons.Default.Settings),
+    CAMERA_LIVE("Camera Live", null),
+    VTUBER_LIVE("VTuber Live", null),
+    MY_STUDIO("My Studio", null)
 }
 
 class MainActivity : ComponentActivity() {
@@ -85,22 +92,35 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
     val audioSettings by viewModel.audioSettings.collectAsState()
     val cameraConfig by viewModel.cameraConfig.collectAsState()
     val selectedPlatform by viewModel.selectedPlatform.collectAsState()
-    val streamTitle by viewModel.streamTitle.collectAsState()
+    val streamSetup by viewModel.streamSetupMetadata.collectAsState()
     val chatSettings by viewModel.chatSettings.collectAsState()
+    val multistreamMode by viewModel.multistreamMode.collectAsState()
+    val relayServerUrl by viewModel.relayServerUrl.collectAsState()
+    val multistreamDestinations by viewModel.multistreamDestinations.collectAsState()
+    val alertConfigs by viewModel.alertConfigs.collectAsState()
+    val savedRecordings by viewModel.savedRecordings.collectAsState()
+    val availableStorageMb by viewModel.availableStorageMb.collectAsState()
     val hideNotifications by viewModel.hideSensitiveNotifications.collectAsState()
     val keepScreenOn by viewModel.keepScreenOn.collectAsState()
     val scenes by viewModel.scenes.collectAsState()
     val activeScene by viewModel.activeScene.collectAsState()
     val activeOverlays by viewModel.activeOverlays.collectAsState()
+    val overlayPresets by viewModel.overlayPresets.collectAsState()
+    val studioAssets by viewModel.studioAssets.collectAsState()
     val recentStreams by viewModel.recentStreams.collectAsState()
     val health by viewModel.streamHealth.collectAsState()
+    val micLevel by viewModel.micLevel.collectAsState()
+    val vtuberState by viewModel.vtuberState.collectAsState()
     val chatMessages by viewModel.chatMessages.collectAsState()
     val chatStatus by viewModel.chatConnectionStatus.collectAsState()
+    val musicIsPlaying by viewModel.musicIsPlaying.collectAsState()
+    val currentTrackName by viewModel.currentTrackName.collectAsState()
     val platformCredentials by viewModel.platformCredentials.collectAsState()
     val recommendation by viewModel.recommendation.collectAsState()
     val uiMessage by viewModel.uiMessage.collectAsState()
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var currentRoute by remember { mutableStateOf(AppRoute.HOME) }
+    var pendingRecordAlso by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(keepScreenOn, activity) {
@@ -137,8 +157,14 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             val dpi = context.resources.displayMetrics.densityDpi
-            viewModel.startBroadcastWithProjection(result.resultCode, result.data!!, dpi)
-            selectedTab = NavTab.STUDIO.ordinal
+            viewModel.startBroadcastWithProjection(
+                resultCode = result.resultCode,
+                resultData = result.data!!,
+                densityDpi = dpi,
+                alsoRecord = pendingRecordAlso
+            )
+            pendingRecordAlso = false
+            currentRoute = AppRoute.STUDIO
         }
     }
 
@@ -153,25 +179,28 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
         permissionLauncher.launch(perms.toTypedArray())
     }
 
-    fun launchGoLive() {
+    fun launchGoLive(alsoRecord: Boolean = false) {
         if (!hasMic || !hasCamera) {
             requestCorePermissions()
             return
         }
+        pendingRecordAlso = alsoRecord
         val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionLauncher.launch(mpm.createScreenCaptureIntent())
     }
+
+    val bottomTabs = listOf(AppRoute.HOME, AppRoute.STUDIO, AppRoute.OVERLAYS, AppRoute.SETTINGS)
 
     Scaffold(
         containerColor = StudioBackground,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             NavigationBar(containerColor = StudioSurface) {
-                NavTab.entries.forEachIndexed { index, tab ->
+                bottomTabs.forEach { tab ->
                     NavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        selected = currentRoute == tab,
+                        onClick = { currentRoute = tab },
+                        icon = { Icon(tab.icon!!, contentDescription = tab.label) },
                         label = { Text(tab.label) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = StudioAccent,
@@ -190,9 +219,9 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            when (NavTab.entries[selectedTab]) {
-                NavTab.HOME -> HomeScreen(
-                    streamTitle = streamTitle,
+            when (currentRoute) {
+                AppRoute.HOME -> HomeScreen(
+                    streamTitle = streamSetup.title,
                     selectedPlatform = selectedPlatform,
                     platformCredentials = platformCredentials,
                     streamSettings = streamSettings,
@@ -201,36 +230,66 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
                     health = health,
                     recentStreams = recentStreams,
                     recommendation = recommendation,
-                    onGoLiveClick = ::launchGoLive,
+                    onGoLiveClick = { launchGoLive(alsoRecord = false) },
                     onStopStreamClick = { viewModel.stopBroadcast() },
+                    onSelectMode = { mode ->
+                        viewModel.setLiveMode(mode)
+                        currentRoute = when (mode) {
+                            LiveMode.CAMERA -> AppRoute.CAMERA_LIVE
+                            LiveMode.SCREEN -> AppRoute.STUDIO
+                            LiveMode.VTUBER -> AppRoute.VTUBER_LIVE
+                        }
+                    },
+                    onOpenConnect = { currentRoute = AppRoute.SETTINGS },
+                    onOpenVideoRecording = { launchGoLive(alsoRecord = true) },
+                    onOpenPhoto = { currentRoute = AppRoute.CAMERA_LIVE },
+                    onOpenMyStudio = { currentRoute = AppRoute.MY_STUDIO },
+                    onOpenSettings = { currentRoute = AppRoute.SETTINGS },
                     onSelectPlatform = { viewModel.selectPlatform(it) },
                     onToggleMic = { viewModel.updateAudioSettings(audioSettings.copy(micEnabled = it)) },
                     onToggleCamera = { viewModel.updateCameraConfig(cameraConfig.copy(enabled = it)) },
-                    onOpenSettings = { selectedTab = NavTab.SETTINGS.ordinal },
-                    onApplyRecommendation = { viewModel.applyRecommendedSettings() }
+                    onApplyRecommendation = { viewModel.applyRecommendedSettings() },
+                    onNotificationClick = {
+                        viewModel.showMessage(
+                            "Network: ${recommendation?.networkQuality?.label ?: "Good"} • Storage free: $availableStorageMb MB"
+                        )
+                    }
                 )
 
-                NavTab.STUDIO -> StudioScreen(
+                AppRoute.STUDIO -> StudioScreen(
                     scenes = scenes,
                     activeScene = activeScene,
                     overlays = activeOverlays,
                     cameraConfig = cameraConfig,
                     audioSettings = audioSettings,
+                    streamSettings = streamSettings,
                     chatSettings = chatSettings,
                     chatMessages = chatMessages,
                     chatStatus = chatStatus,
                     selectedPlatform = selectedPlatform,
                     health = health,
                     hasCameraPermission = hasCamera,
-                    onGoLiveClick = ::launchGoLive,
+                    onBackClick = { currentRoute = AppRoute.HOME },
+                    onOpenSettings = { currentRoute = AppRoute.SETTINGS },
+                    onGoLiveClick = { launchGoLive(alsoRecord = false) },
                     onPauseResume = { viewModel.togglePauseResume() },
                     onStop = { viewModel.stopBroadcast() },
-                    onSwitchScene = { viewModel.switchScene(it) },
-                    onAddScene = { name, scr, cam, chat, banner ->
-                        viewModel.addScene(name, scr, cam, chat, banner)
+                    onToggleRecording = { viewModel.toggleRecordingDuringStream() },
+                    onToggleOrientation = {
+                        val nextOri = if (streamSettings.orientation == StreamOrientation.LANDSCAPE) {
+                            StreamOrientation.PORTRAIT
+                        } else StreamOrientation.LANDSCAPE
+                        viewModel.updateStreamSettings(streamSettings.copy(orientation = nextOri))
                     },
-                    onRenameScene = { id, name -> viewModel.renameScene(id, name) },
+                    onSwitchScene = { viewModel.switchScene(it) },
+                    onAddScene = { n, scr, cam, chat, b -> viewModel.addScene(n, scr, cam, chat, b) },
+                    onDuplicateScene = { viewModel.duplicateScene(it) },
+                    onRenameScene = { id, n -> viewModel.renameScene(id, n) },
                     onDeleteScene = { viewModel.deleteScene(it) },
+                    onAddSource = { n, t, c -> viewModel.addOverlay(n, t, c) },
+                    onUpdateOverlay = { viewModel.updateOverlay(it) },
+                    onRemoveOverlay = { viewModel.removeOverlay(it) },
+                    onMoveOverlayLayer = { id, d -> viewModel.moveOverlayLayer(id, d) },
                     onUpdateCamera = { viewModel.updateCameraConfig(it) },
                     onUpdateAudio = { viewModel.updateAudioSettings(it) },
                     onUpdateChat = { viewModel.updateChatSettings(it) },
@@ -238,24 +297,32 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
                     onDisconnectChat = { viewModel.disconnectLiveChat() }
                 )
 
-                NavTab.OVERLAYS -> OverlaysScreen(
+                AppRoute.OVERLAYS -> OverlaysScreen(
                     activeScene = activeScene,
                     overlays = activeOverlays,
-                    onAddOverlay = { name, type, content ->
-                        viewModel.addOverlay(name, type, content)
-                    },
+                    presets = overlayPresets,
+                    onAddOverlay = { n, t, c -> viewModel.addOverlay(n, t, c) },
                     onUpdateOverlay = { viewModel.updateOverlay(it) },
-                    onRemoveOverlay = { viewModel.removeOverlay(it) }
+                    onRemoveOverlay = { viewModel.removeOverlay(it) },
+                    onSavePreset = { viewModel.saveOverlayPreset(it) },
+                    onApplyPreset = { viewModel.applyOverlayPreset(it) }
                 )
 
-                NavTab.SETTINGS -> SettingsScreen(
+                AppRoute.SETTINGS -> SettingsScreen(
                     selectedPlatform = selectedPlatform,
-                    streamTitle = streamTitle,
+                    streamSetup = streamSetup,
                     platformCredentials = platformCredentials,
                     getStoredRtmpUrl = { viewModel.getStoredRtmpUrl(it) },
                     streamSettings = streamSettings,
                     audioSettings = audioSettings,
+                    cameraConfig = cameraConfig,
                     chatSettings = chatSettings,
+                    multistreamMode = multistreamMode,
+                    relayServerUrl = relayServerUrl,
+                    multistreamDestinations = multistreamDestinations,
+                    alertConfigs = alertConfigs,
+                    savedRecordings = savedRecordings,
+                    availableStorageMb = availableStorageMb,
                     hideSensitiveNotifications = hideNotifications,
                     keepScreenOn = keepScreenOn,
                     recommendation = recommendation,
@@ -264,24 +331,59 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
                     hasNotificationPermission = hasNotifications,
                     hasOverlayPermission = hasOverlay,
                     onSelectPlatform = { viewModel.selectPlatform(it) },
-                    onUpdateStreamTitle = { viewModel.updateStreamTitle(it) },
-                    onSavePlatformConfig = { plat, url, key, ytKey ->
-                        viewModel.savePlatformConfig(plat, url, key, ytKey)
-                    },
+                    onUpdateStreamSetup = { viewModel.updateStreamSetupMetadata(it) },
+                    onSavePlatformConfig = { p, u, k, yt -> viewModel.savePlatformConfig(p, u, k, yt) },
                     onClearPlatformKey = { viewModel.clearPlatformKey(it) },
                     onUpdateStreamSettings = { viewModel.updateStreamSettings(it) },
                     onApplyRecommended = { viewModel.applyRecommendedSettings() },
                     onUpdateAudioSettings = { viewModel.updateAudioSettings(it) },
+                    onUpdateCameraConfig = { viewModel.updateCameraConfig(it) },
                     onUpdateChatSettings = { viewModel.updateChatSettings(it) },
-                    onUpdatePrivacy = { hide, keep -> viewModel.updatePrivacySettings(hide, keep) },
+                    onUpdateMultistream = { m, r -> viewModel.updateMultistreamConfig(m, r) },
+                    onToggleMultistreamDest = { p, e -> viewModel.toggleMultistreamDestination(p, e) },
+                    onUpdateAlertConfig = { viewModel.updateAlertConfig(it) },
+                    onRefreshStorage = { viewModel.refreshRecordings() },
+                    onUpdatePrivacy = { h, k -> viewModel.updatePrivacySettings(h, k) },
                     onRequestPermissions = ::requestCorePermissions,
                     onRequestOverlayPermission = {
-                        val intent = Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:${context.packageName}")
+                        context.startActivity(
+                            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                         )
-                        context.startActivity(intent)
                     }
+                )
+
+                AppRoute.CAMERA_LIVE -> CameraLiveScreen(
+                    cameraConfig = cameraConfig,
+                    audioSettings = audioSettings,
+                    hasCameraPermission = hasCamera,
+                    onUpdateCamera = { viewModel.updateCameraConfig(it) },
+                    onUpdateAudio = { viewModel.updateAudioSettings(it) },
+                    onGoLiveClick = { launchGoLive(alsoRecord = false) },
+                    onPhotoSaved = { viewModel.showMessage(it) }
+                )
+
+                AppRoute.VTUBER_LIVE -> VTuberScreen(
+                    vtuberState = vtuberState,
+                    micLevel = micLevel,
+                    onSelectExpression = { viewModel.setVtuberExpression(it) },
+                    onUpdateAssets = { n, h, hy, bg -> viewModel.updateVtuberAssets(n, h, hy, bg) },
+                    onGoLiveClick = { launchGoLive(alsoRecord = false) }
+                )
+
+                AppRoute.MY_STUDIO -> MyStudioScreen(
+                    assets = studioAssets,
+                    musicIsPlaying = musicIsPlaying,
+                    currentTrackName = currentTrackName,
+                    musicVolume = audioSettings.musicVolume,
+                    onAddAsset = { cat, n, u, m -> viewModel.addStudioAsset(cat, n, u, m) },
+                    onDeleteAsset = { viewModel.deleteStudioAsset(it) },
+                    onAddToActiveScene = { n, t, c ->
+                        viewModel.addOverlay(n, t, c)
+                        currentRoute = AppRoute.STUDIO
+                    },
+                    onPlayMusic = { viewModel.playMusicAsset(it) },
+                    onToggleMusicPlayPause = { viewModel.toggleMusicPlayPause() },
+                    onSetMusicVolume = { viewModel.setMusicVolume(it) }
                 )
             }
         }

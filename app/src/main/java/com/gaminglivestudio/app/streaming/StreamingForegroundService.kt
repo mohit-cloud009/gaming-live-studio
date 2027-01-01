@@ -83,6 +83,7 @@ class StreamingForegroundService : Service() {
                     internalAudioVolume = intent.getFloatExtra(EXTRA_INTERNAL_VOL, 0.85f)
                 )
                 val cameraActive = intent.getBooleanExtra(EXTRA_CAMERA_ACTIVE, true)
+                val alsoRecord = intent.getBooleanExtra(EXTRA_RECORD_LOCALLY, false)
 
                 startForegroundWithType(buildNotification(StreamState.CONNECTING, 0L, 0f, 0))
 
@@ -97,7 +98,8 @@ class StreamingForegroundService : Service() {
                             rtmpTargetUrl = rtmpUrl,
                             streamSettings = streamSettings,
                             audioSettings = audioSettings,
-                            cameraActive = cameraActive
+                            cameraConfig = com.gaminglivestudio.app.domain.model.CameraOverlayConfig(enabled = cameraActive),
+                            alsoRecordLocally = alsoRecord
                         )
                         floatingPanelManager?.showIfPermitted()
                         observeHealthForNotification()
@@ -249,5 +251,6 @@ class StreamingForegroundService : Service() {
         const val EXTRA_MIC_VOL = "mic_vol"
         const val EXTRA_INTERNAL_VOL = "internal_vol"
         const val EXTRA_CAMERA_ACTIVE = "camera_active"
+        const val EXTRA_RECORD_LOCALLY = "record_locally"
     }
 }

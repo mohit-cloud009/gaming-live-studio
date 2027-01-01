@@ -155,15 +155,24 @@ fun CameraXPreviewBox(
     facing: CameraFacing,
     shape: CameraShape,
     hasCameraPermission: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    borderColorHex: Long = 0xFFFF642D,
+    borderWidthDp: Float = 2.5f
 ) {
-    val clipShape = if (shape == CameraShape.CIRCLE) CircleShape else RoundedCornerShape(14.dp)
+    val clipShape = when (shape) {
+        CameraShape.CIRCLE -> CircleShape
+        CameraShape.ROUNDED_RECTANGLE -> RoundedCornerShape(18.dp)
+        CameraShape.RECTANGLE -> RoundedCornerShape(2.dp)
+    }
+    val borderColor = Color(borderColorHex)
+    val borderWidth = borderWidthDp.coerceIn(0f, 8f).dp
+
     if (!hasCameraPermission) {
         Box(
             modifier = modifier
                 .clip(clipShape)
                 .background(StudioSurfaceElevated)
-                .border(2.dp, StudioAccent, clipShape),
+                .border(borderWidth, borderColor, clipShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -215,7 +224,7 @@ fun CameraXPreviewBox(
     Box(
         modifier = modifier
             .clip(clipShape)
-            .border(2.dp, StudioAccent, clipShape)
+            .border(borderWidth, borderColor, clipShape)
     ) {
         AndroidView(
             factory = { previewView },

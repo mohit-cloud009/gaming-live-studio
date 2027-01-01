@@ -28,9 +28,13 @@ import java.util.concurrent.atomic.AtomicReference
 class DualAudioCaptureEngine(
     private val mediaProjection: MediaProjection?,
     private val initialSettings: AudioSettings,
+    private val audioBitrateKbps: Int = 128,
     private val onAudioConfig: (ByteArray) -> Unit,
     private val onAudioFrame: (ByteArray, Long) -> Unit,
-    private val onStatusUpdate: (micActive: Boolean, internalActive: Boolean, internalSupported: Boolean) -> Unit
+    private val onStatusUpdate: (micActive: Boolean, internalActive: Boolean, internalSupported: Boolean) -> Unit,
+    private val onAudioFormatReady: (MediaFormat) -> Unit = {},
+    private val onRawAudioSample: (ByteBuffer, MediaCodec.BufferInfo) -> Unit = { _, _ -> },
+    private val onMicLevel: (Float) -> Unit = {}
 ) {
     private val settingsRef = AtomicReference(initialSettings)
     private var micRecord: AudioRecord? = null
@@ -125,7 +129,7 @@ class DualAudioCaptureEngine(
             2
         ).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-            setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, audioBitrateKbps * 1000)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, frameSamples * 2 * 2)
         }
         val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
@@ -148,6 +152,7 @@ class DualAudioCaptureEngine(
                 }
                 when {
                     outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        onAudioFormatReady(enc.outputFormat)
                         val csd0 = enc.outputFormat.getByteBuffer("csd-0")
                         if (csd0 != null && !configSent) {
                             val bytes = ByteArray(csd0.remaining())
@@ -161,6 +166,9 @@ class DualAudioCaptureEngine(
                         if (outBuf != null && bufferInfo.size > 0) {
                             outBuf.position(bufferInfo.offset)
                             outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                            if (!paused) {
+                                onRawAudioSample(outBuf, bufferInfo)
+                            }
                             val data = ByteArray(bufferInfo.size)
                             outBuf.get(data)
                             if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
@@ -191,6 +199,17 @@ class DualAudioCaptureEngine(
                     micRecord!!.read(micShorts, 0, frameSamples).coerceAtLeast(0)
                 } else {
                     0
+                }
+                if (micRead > 0) {
+                    var sumSq = 0.0
+                    for (i in 0 until micRead) {
+                        val s = micShorts[i].toDouble()
+                        sumSq += s * s
+                    }
+                    val rms = kotlin.math.sqrt(sumSq / micRead)
+                    onMicLevel((rms / 4500.0).toFloat().coerceIn(0f, 1f))
+                } else {
+                    onMicLevel(0f)
                 }
                 val intRead = if (internalRecord != null && currentSettings.internalAudioEnabled && !paused) {
                     internalRecord!!.read(internalShorts, 0, frameSamples).coerceAtLeast(0)
