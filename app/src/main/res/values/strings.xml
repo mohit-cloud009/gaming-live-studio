@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Gaming Live Studio</string>
+    <string name="notification_channel_id">gaming_live_studio_stream</string>
+    <string name="notification_channel_name">Live Streaming</string>
+</resources>

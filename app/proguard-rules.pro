@@ -1,0 +1,5 @@
+-keep class com.gaminglivestudio.app.data.db.** { *; }
+-keep class com.gaminglivestudio.app.streaming.** { *; }
+-dontwarn javax.annotation.**
+-dontwarn org.slf4j.**
+-dontwarn com.google.errorprone.annotations.**
