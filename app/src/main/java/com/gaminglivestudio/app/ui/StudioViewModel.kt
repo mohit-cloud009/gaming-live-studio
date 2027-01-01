@@ -557,15 +557,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         refreshRecordings()
     }
 
+    fun hasConfiguredBroadcastTarget(): Boolean {
+        val platform = selectedPlatform.value
+        return !credStore.getFullRtmpTarget(platform).isNullOrBlank()
+    }
+
     fun startBroadcastWithProjection(
         resultCode: Int,
         resultData: Intent,
         densityDpi: Int,
-        alsoRecord: Boolean = false
+        alsoRecord: Boolean = false,
+        recordOnly: Boolean = false
     ) {
         val platform = selectedPlatform.value
-        val targetUrl = credStore.getFullRtmpTarget(platform)
-        if (targetUrl.isNullOrBlank()) {
+        val targetUrl = credStore.getFullRtmpTarget(platform).orEmpty()
+        if (!recordOnly && targetUrl.isBlank()) {
             _uiMessage.value = "Configure ${platform.displayName} RTMP URL & Stream Key before going live."
             return
         }
@@ -591,7 +597,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             putExtra(StreamingForegroundService.EXTRA_MIC_VOL, audio.micVolume)
             putExtra(StreamingForegroundService.EXTRA_INTERNAL_VOL, audio.internalAudioVolume)
             putExtra(StreamingForegroundService.EXTRA_CAMERA_ACTIVE, cam.enabled)
+            putExtra(StreamingForegroundService.EXTRA_CAMERA_SHAPE, cam.shape.name)
+            putExtra(StreamingForegroundService.EXTRA_CAMERA_X, cam.xFraction)
+            putExtra(StreamingForegroundService.EXTRA_CAMERA_Y, cam.yFraction)
+            putExtra(StreamingForegroundService.EXTRA_CAMERA_SIZE, cam.sizeFraction)
             putExtra(StreamingForegroundService.EXTRA_RECORD_LOCALLY, alsoRecord)
+            putExtra(StreamingForegroundService.EXTRA_RECORD_ONLY, recordOnly)
         }
         app.startForegroundService(serviceIntent)
     }

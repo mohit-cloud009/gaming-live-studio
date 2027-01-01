@@ -82,25 +82,45 @@ class StreamingForegroundService : Service() {
                     micVolume = intent.getFloatExtra(EXTRA_MIC_VOL, 1.0f),
                     internalAudioVolume = intent.getFloatExtra(EXTRA_INTERNAL_VOL, 0.85f)
                 )
-                val cameraActive = intent.getBooleanExtra(EXTRA_CAMERA_ACTIVE, true)
+                val cameraConfig = com.gaminglivestudio.app.domain.model.CameraOverlayConfig(
+                    enabled = intent.getBooleanExtra(EXTRA_CAMERA_ACTIVE, true),
+                    shape = com.gaminglivestudio.app.domain.model.CameraShape.entries
+                        .firstOrNull { it.name == intent.getStringExtra(EXTRA_CAMERA_SHAPE) }
+                        ?: com.gaminglivestudio.app.domain.model.CameraShape.CIRCLE,
+                    xFraction = intent.getFloatExtra(EXTRA_CAMERA_X, 0.76f),
+                    yFraction = intent.getFloatExtra(EXTRA_CAMERA_Y, 0.66f),
+                    sizeFraction = intent.getFloatExtra(EXTRA_CAMERA_SIZE, 0.24f)
+                )
                 val alsoRecord = intent.getBooleanExtra(EXTRA_RECORD_LOCALLY, false)
+                val recordOnly = intent.getBooleanExtra(EXTRA_RECORD_ONLY, false)
 
                 startForegroundWithType(buildNotification(StreamState.CONNECTING, 0L, 0f, 0))
 
-                if (resultCode == Activity.RESULT_OK && resultData != null && rtmpUrl.isNotBlank()) {
+                if (resultCode == Activity.RESULT_OK && resultData != null && (recordOnly || rtmpUrl.isNotBlank())) {
                     val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                     val projection = mpm.getMediaProjection(resultCode, resultData)
                     if (projection != null) {
-                        StreamingEngineController.startStreaming(
-                            context = applicationContext,
-                            projection = projection,
-                            densityDpi = densityDpi,
-                            rtmpTargetUrl = rtmpUrl,
-                            streamSettings = streamSettings,
-                            audioSettings = audioSettings,
-                            cameraConfig = com.gaminglivestudio.app.domain.model.CameraOverlayConfig(enabled = cameraActive),
-                            alsoRecordLocally = alsoRecord
-                        )
+                        if (recordOnly) {
+                            StreamingEngineController.startLocalRecordingOnly(
+                                context = applicationContext,
+                                projection = projection,
+                                densityDpi = densityDpi,
+                                streamSettings = streamSettings,
+                                audioSettings = audioSettings,
+                                cameraConfig = cameraConfig
+                            )
+                        } else {
+                            StreamingEngineController.startStreaming(
+                                context = applicationContext,
+                                projection = projection,
+                                densityDpi = densityDpi,
+                                rtmpTargetUrl = rtmpUrl,
+                                streamSettings = streamSettings,
+                                audioSettings = audioSettings,
+                                cameraConfig = cameraConfig,
+                                alsoRecordLocally = alsoRecord
+                            )
+                        }
                         floatingPanelManager?.showIfPermitted()
                         observeHealthForNotification()
                     } else {
@@ -131,7 +151,14 @@ class StreamingForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
+                    this, android.Manifest.permission.RECORD_AUDIO
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                val hasCam = androidx.core.content.ContextCompat.checkSelfPermission(
+                    this, android.Manifest.permission.CAMERA
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (hasMic) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                if (hasCam) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             }
             startForeground(NOTIFICATION_ID, notification, type)
         } else {
@@ -251,6 +278,11 @@ class StreamingForegroundService : Service() {
         const val EXTRA_MIC_VOL = "mic_vol"
         const val EXTRA_INTERNAL_VOL = "internal_vol"
         const val EXTRA_CAMERA_ACTIVE = "camera_active"
+        const val EXTRA_CAMERA_SHAPE = "camera_shape"
+        const val EXTRA_CAMERA_X = "camera_x"
+        const val EXTRA_CAMERA_Y = "camera_y"
+        const val EXTRA_CAMERA_SIZE = "camera_size"
         const val EXTRA_RECORD_LOCALLY = "record_locally"
+        const val EXTRA_RECORD_ONLY = "record_only"
     }
 }

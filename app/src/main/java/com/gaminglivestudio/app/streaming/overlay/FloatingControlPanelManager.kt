@@ -133,7 +133,12 @@ class FloatingControlPanelManager(
                 MotionEvent.ACTION_MOVE -> {
                     params.x = initialX + (event.rawX - initialTouchX).toInt()
                     params.y = initialY + (event.rawY - initialTouchY).toInt()
-                    windowManager.updateViewLayout(container, params)
+                    try {
+                        if (container.isAttachedToWindow) {
+                            windowManager.updateViewLayout(container, params)
+                        }
+                    } catch (_: Exception) {
+                    }
                     true
                 }
                 else -> false

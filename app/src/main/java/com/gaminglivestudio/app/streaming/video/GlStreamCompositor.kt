@@ -284,7 +284,8 @@ class GlStreamCompositor(
 
     fun stop() {
         running.set(false)
-        glHandler?.post {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val posted = glHandler?.post {
             try {
                 screenInputSurface?.release()
                 cameraInputSurface?.release()
@@ -295,10 +296,19 @@ class GlStreamCompositor(
                     EGL14.eglDestroySurface(eglDisplay, eglSurface)
                     EGL14.eglDestroyContext(eglDisplay, eglContext)
                     EGL14.eglTerminate(eglDisplay)
+                    eglDisplay = EGL14.EGL_NO_DISPLAY
                 }
             } catch (_: Exception) {
+            } finally {
+                glThread?.quitSafely()
+                latch.countDown()
             }
-            glThread?.quitSafely()
+        } ?: false
+        if (posted) {
+            try {
+                latch.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+            }
         }
     }
 

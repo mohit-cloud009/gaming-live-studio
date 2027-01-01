@@ -149,16 +149,19 @@ fun CameraLiveScreen(
             ) {
                 Text("Camera Live Mode", style = MaterialTheme.typography.headlineMedium)
                 Row {
-                    IconButton(onClick = {
-                        val nextTorch = !cameraConfig.torchEnabled
-                        boundCamera?.cameraControl?.enableTorch(nextTorch)
-                        onUpdateCamera(cameraConfig.copy(torchEnabled = nextTorch))
-                    }) {
-                        Icon(
-                            imageVector = if (cameraConfig.torchEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
-                            contentDescription = "Flash",
-                            tint = if (cameraConfig.torchEnabled) StudioAccent else StudioTextPrimary
-                        )
+                    val hasFlash = boundCamera?.cameraInfo?.hasFlashUnit() == true
+                    if (hasFlash) {
+                        IconButton(onClick = {
+                            val nextTorch = !cameraConfig.torchEnabled
+                            boundCamera?.cameraControl?.enableTorch(nextTorch)
+                            onUpdateCamera(cameraConfig.copy(torchEnabled = nextTorch))
+                        }) {
+                            Icon(
+                                imageVector = if (cameraConfig.torchEnabled) Icons.Default.FlashOn else Icons.Default.FlashOff,
+                                contentDescription = "Flash",
+                                tint = if (cameraConfig.torchEnabled) StudioAccent else StudioTextPrimary
+                            )
+                        }
                     }
                     IconButton(onClick = {
                         val next = if (cameraConfig.facing == CameraFacing.FRONT) CameraFacing.REAR else CameraFacing.FRONT

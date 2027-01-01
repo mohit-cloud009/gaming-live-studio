@@ -141,16 +141,36 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
     fun hasPerm(permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
-    val hasCamera = hasPerm(Manifest.permission.CAMERA)
-    val hasMic = hasPerm(Manifest.permission.RECORD_AUDIO)
-    val hasNotifications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        hasPerm(Manifest.permission.POST_NOTIFICATIONS)
-    } else true
-    val hasOverlay = Settings.canDrawOverlays(context)
+    var hasCamera by remember { mutableStateOf(hasPerm(Manifest.permission.CAMERA)) }
+    var hasMic by remember { mutableStateOf(hasPerm(Manifest.permission.RECORD_AUDIO)) }
+    var hasNotifications by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                hasPerm(Manifest.permission.POST_NOTIFICATIONS)
+            } else true
+        )
+    }
+    var hasOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var pendingRecordOnly by remember { mutableStateOf(false) }
+
+    fun refreshPermissions() {
+        hasCamera = hasPerm(Manifest.permission.CAMERA)
+        hasMic = hasPerm(Manifest.permission.RECORD_AUDIO)
+        hasNotifications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            hasPerm(Manifest.permission.POST_NOTIFICATIONS)
+        } else true
+        hasOverlay = Settings.canDrawOverlays(context)
+    }
+
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        refreshPermissions()
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> }
+    ) {
+        refreshPermissions()
+    }
 
     val projectionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -161,9 +181,11 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
                 resultCode = result.resultCode,
                 resultData = result.data!!,
                 densityDpi = dpi,
-                alsoRecord = pendingRecordAlso
+                alsoRecord = pendingRecordAlso,
+                recordOnly = pendingRecordOnly
             )
             pendingRecordAlso = false
+            pendingRecordOnly = false
             currentRoute = AppRoute.STUDIO
         }
     }
@@ -179,12 +201,19 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
         permissionLauncher.launch(perms.toTypedArray())
     }
 
-    fun launchGoLive(alsoRecord: Boolean = false) {
+    fun launchGoLive(alsoRecord: Boolean = false, recordOnly: Boolean = false) {
+        refreshPermissions()
         if (!hasMic || !hasCamera) {
             requestCorePermissions()
             return
         }
+        if (!recordOnly && !viewModel.hasConfiguredBroadcastTarget()) {
+            viewModel.showMessage("Configure ${selectedPlatform.displayName} RTMP URL & Stream Key in Settings first.")
+            currentRoute = AppRoute.SETTINGS
+            return
+        }
         pendingRecordAlso = alsoRecord
+        pendingRecordOnly = recordOnly
         val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionLauncher.launch(mpm.createScreenCaptureIntent())
     }
@@ -241,7 +270,7 @@ private fun GamingLiveStudioRoot(viewModel: StudioViewModel) {
                         }
                     },
                     onOpenConnect = { currentRoute = AppRoute.SETTINGS },
-                    onOpenVideoRecording = { launchGoLive(alsoRecord = true) },
+                    onOpenVideoRecording = { launchGoLive(alsoRecord = false, recordOnly = true) },
                     onOpenPhoto = { currentRoute = AppRoute.CAMERA_LIVE },
                     onOpenMyStudio = { currentRoute = AppRoute.MY_STUDIO },
                     onOpenSettings = { currentRoute = AppRoute.SETTINGS },
